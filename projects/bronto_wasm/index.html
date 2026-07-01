@@ -1,0 +1,1137 @@
+﻿<html><head>
+<title>PICO-8 Cartridge</title>
+<meta name="viewport" content="width=device-width, user-scalable=no">
+<script type="text/javascript">
+
+	// Default shell for PICO-8 0.2.6 (includes @weeble's gamepad mod 1.0)
+	
+	// options
+
+	// fullscreen, sound, close button at top when playing on touchscreen
+	var p8_allow_mobile_menu = true;
+
+	// p8_autoplay true to boot the cartridge automatically after page load when possible
+	// if the browser can not create an audio context outside of a user gesture (e.g. on iOS), p8_autoplay has no effect
+	var p8_autoplay = false;
+
+	// When pico8_state is defined, PICO-8 will set .is_paused, .sound_volume and .frame_number each frame 
+	// (used for determining button icons)
+	var pico8_state = [];
+
+	// When pico8_buttons is defined, PICO-8 reads each int as a bitfield holding that player's button states
+	// 0x1 left, 0x2 right, 0x4 up, 0x8 right, 0x10 O, 0x20 X, 0x40 menu
+	// (used by p8_update_gamepads)
+	var pico8_buttons = [0, 0, 0, 0, 0, 0, 0, 0]; // max 8 players
+
+	// When pico8_mouse is defined, PICO-8 reads the 3 integers as X, Y and a bitfield for buttons: 0x1 LMB, 0x2 RMB
+	var pico8_mouse = [];
+
+	// used to display number of detected joysticks
+	var pico8_gamepads = {};
+	pico8_gamepads.count = 0;
+
+	// When pico8_gpio is defined, reading and writing to gpio pins will read and write to these values
+	var pico8_gpio = new Array(128);
+
+	// When pico8_audio_context context is defined, the html shell (this file) is responsible for creating and managing it.
+	// This makes satisfying browser requirements easier -- e.g. initialising audio from a short script in response to a user action.
+	// Otherwise PICO-8 will try to create and use its own context.
+
+	var pico8_audio_context;
+
+
+	// menu button and controller graphics
+	p8_gfx_dat={
+			"p8b_pause1": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAOUlEQVRIx2NgGPbg/8cX/0F46FtAM4vobgHVLRowC6hm0YBbQLFFoxaM4FQ0dHPy0C1Nh26NNugBAAnizNiMfvbGAAAAAElFTkSuQmCC",
+"p8b_controls":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAQ0lEQVRIx2NgGAXEgP8fX/ynBaap4XBLhqcF1IyfYWQBrZLz0LEAlzqqxQFVLcAmT3MLqJqTaW7B4CqLaF4fjIIBBwBL/B2vqtPVIwAAAABJRU5ErkJggg==",
+"p8b_full":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAN0lEQVRIx2NgGPLg/8cX/2mJ6WcBrUJm4CwgOSgGrQVEB8WoBaMWDGMLhm5OHnql6dCt0YY8AAA9oZm+9Z9xQAAAAABJRU5ErkJggg==",
+"p8b_pause0":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAKUlEQVRIx2NgGHbg/8cX/7FhctWNWjBqwagFoxaMWjBqwagF5Fkw5AAAPaGZvsIUtXUAAAAASUVORK5CYII=",
+"p8b_sound0":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAANklEQVRIx2NgGDHg/8cX/5Hx0LEA3cChYwEugwavBcRG4qgFoxYMZwuGfk4efqXp8KnRBj0AAMz7cLDnG4FeAAAAAElFTkSuQmCC",
+"p8b_sound1":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAPUlEQVRIx2NgGDHg/8cX/5Hx0LEA3cChYwEugwhZQLQDqG4BsZFIKMhGLRi1YChbMPRz8vArTYdPjTboAQCSVgpXUWQAMAAAAABJRU5ErkJggg==",
+"p8b_close":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAU0lEQVRIx2NkoDFgpJsF/z+++I8iwS9BkuW49A+cBcRaREgf/Swg1SJi1dHfAkIG4EyOOIJy4Cwg1iJCiWDUAvItGLqpaOjm5KFfmg79Gm3ItioAl+mAGVYIZUUAAAAASUVORK5CYII=",
+
+// "controls_left_panel":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAAEsCAYAAAB5fY51AAAEI0lEQVR42u3dMU7DQBCG0Tjam9DTcP8jpEmfswS5iHBhAsLxev/hvQY6pGXyZRTQ+nQCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHqbHEEtl+vt7hS+fLy/mXHBQqxEi/6aI/AiFW9SnB2BWDkDBAtAsADBAhAsAMECBAtAsAAECxAsAMECECxAsAAEC0CwONJ8tYvrXRAsImK19j0IFsPGSrQQLCJiNV+et7xAT7QQLIaN1dr3ooVgMWysRAvBIipWooVgERUr0UKwiIqVaCFYRMVKtBAsomIlWggWUbESLQSLqFiJFoJFVKxEC8EiKlaihWARFSvRQrDYJSSVfhaCBSBYAIIFCBbAHpoj4Bl/scOGBWDD4lX8iwE2LADBAgQLQLAABAsQLADBAhAsQLAABAtAsADBAhAsAMECBAtAsAAECxAsAMECECxAsAAECxAsAMECECxAsMh1ud7uTsHZVDcZyFo8Yt5sVJ6NyUAaSNEyIymaXwZepIKd4mwoQbAFC0CwAMECECwAwQIEC0CwAAQLECwAwQIQLECwAAQLQLAAwQI4UHME2/10QZq7usyBObBhRQwpmBUb1nADuPbuaUD/p2ezMH+1admwhosVfBcxb2SCJVaIlmAhVoiWYIkVoiVagiVWiJZgiZVYIVqCJVaIlmgJllghWoIlViBagiVWiJZoCZZYIVqCJVYgWoIlViBaggUIlnc0sPELlmghVmIlWKKFWAmWaIFYCZZoIVYIlmghVoIlWiBWgiVaiJVgIVqIlWCJFoiVYIkWYiVYiBZiJViihViJ1XbNEWyL1mMQRYvfvIGJlQ1rmE0LzIoNyyBiDrBhAYIFIFiAYAEIFoBgAYIFIFgAggUIFoBgAQgWIFgAggUgWIBgDc+Nn1D/tdH8YupwgZy5qG4ykKIlVmZDsDjshSlazqQqH7p793Q2CBaAYAGCBSBYAIIFCBaAYAEIFiBYAIIFIFiAYAEIFoBgAYIFIFgAggUIFoBgAQgWIFgAggUgWIBgAQgWwENzBKxZPub9CJ7WjA0LsGFRV+9N5+jNDhsWgGABggUgWACCxW56fgjuA3cEiz9Z/nWwR0iWP8P/YCFYDBstsUKwiIiWWCFYRERLrBAsIqIlVggWEdESKwSLiGiJFYJFRLTECsEiIlpihWARES2xQrCIiJZYIVhEREusECwioiVWCBYx0RIrBIuoaIkVr+YhFHTZtMCGBQgWgGABCBYgWACCBSBYgGABCBaAYAGCBSBYAIIFCBbj2uOR8s6AEbhexgsWYri3SKhKczcXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMA2n+e0UMDzh3yTAAAAAElFTkSuQmCC",
+"controls_left_panel":"data:image/png;base64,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",
+
+
+// "controls_right_panel":"data:image/png;base64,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",
+// "controls_right_panel":"data:image/png;base64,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",
+"controls_right_panel":"data:image/png;base64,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",
+
+	};
+
+
+	// added 0.2.1: work-around for iOS/Safari running from an iFrame (e.g. from itch.io page):
+	// touch events only register after adding dummy listeners on document.
+
+	document.addEventListener('touchstart', {});
+	document.addEventListener('touchmove', {});
+	document.addEventListener('touchend', {});
+
+
+	// --------------------------------------------------------------------------------------------------------------------------------
+	// pico-8 0.2.2: allow dropping files
+	var p8_dropped_cart = null;
+	var p8_dropped_cart_name = "";
+	function p8_drop_file(e)
+	{
+		// console.log("@@ dropping file...");
+	
+		e.stopPropagation();
+		e.preventDefault();
+
+		if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0])
+		{
+			// read from file
+			reader = new FileReader();
+			reader.onload = function (event)
+			{
+				p8_dropped_cart_name = 'untitled.p8';
+				if (typeof e.dataTransfer.files[0].name !== 'undefined') p8_dropped_cart_name = e.dataTransfer.files[0].name;
+				if (typeof e.dataTransfer.files[0].fileName !== 'undefined') p8_dropped_cart_name = e.dataTransfer.files[0].fileName;
+				p8_dropped_cart = reader.result;
+				// data:image/png;base64
+				e.stopPropagation();
+				e.preventDefault();
+				codo_command = 9; // read directly from p8_dropped_cart with libb64 decoder
+			};
+			reader.readAsDataURL(e.dataTransfer.files[0]);
+			
+		}
+		else
+		{
+			// read from url (or data url)
+			txt = e.dataTransfer.getData('Text');
+			if (txt){
+				p8_dropped_cart_name = "untitled.p8.png";
+				p8_dropped_cart = txt;
+				codo_command = 9;
+			}
+		}
+	}
+	function nop(evt) {
+		evt.stopPropagation();
+		evt.preventDefault();
+	}
+	function dragover(evt) {
+		evt.stopPropagation();
+		evt.preventDefault();
+		Module.pico8DragOver();
+	}
+	function dragstop(evt) {
+		evt.stopPropagation();
+		evt.preventDefault();
+		Module.pico8DragStop();
+	}
+
+	// download (pico-8 0.2.4d web exports can save a .wav file)
+	function download_browser_file(filename, contents)
+	{
+	  var element = document.createElement('a');
+	  if (filename.substr(filename.length - 7) == ".p8.png")
+	  	element.setAttribute('href', 'data:image/png;base64,' + encodeURIComponent(contents));
+	  else if (filename.substr(filename.length - 4) == ".wav")
+	  	element.setAttribute('href', 'data:audio/x-wav;base64,' + encodeURIComponent(contents));
+	  else
+	  	element.setAttribute('href', 'data:text/plain;charset=utf-8,' + encodeURIComponent(contents));
+	  element.setAttribute('download', filename);
+	  element.style.display = 'none';
+	  document.body.appendChild(element);
+	  element.click();
+	  document.body.removeChild(element);
+	}
+	// --------------------------------------------------------------------------------------------------------------------------------
+
+
+	var p8_buttons_hash = -1;
+	function p8_update_button_icons()
+	{
+		// buttons only appear when running
+		if (!p8_is_running)
+		{
+			requestAnimationFrame(p8_update_button_icons);
+			return;
+		}
+		var is_fullscreen=(document.fullscreenElement || document.mozFullScreenElement || document.webkitIsFullScreen || document.msFullscreenElement);
+		
+		// hash based on: pico8_state.sound_volume  pico8_state.is_paused bottom_margin left is_fullscreen p8_touch_detected
+		var hash = 0;
+		hash = pico8_state.sound_volume;
+		if (pico8_state.is_paused) hash += 0x100;
+		if (p8_touch_detected)     hash += 0x200;
+		if (is_fullscreen)         hash += 0x400;
+
+		if (p8_buttons_hash == hash)
+		{
+			requestAnimationFrame(p8_update_button_icons);
+			return;
+		}
+		
+		p8_buttons_hash = hash;
+		// console.log("@@ updating button icons");
+
+		els = document.getElementsByClassName('p8_menu_button');
+		for (i = 0; i < els.length; i++)
+		{
+			el = els[i];
+			index = el.id;			
+			if (index == 'p8b_sound') index += (pico8_state.sound_volume == 0 ? "0" : "1"); // 1 if undefined
+			if (index == 'p8b_pause') index += (pico8_state.is_paused > 0 ? "1" : "0");     // 0 if undefined
+
+			new_str = '<img width=24 height=24 style="pointer-events:none" src="'+p8_gfx_dat[index]+'">';
+			if (el.innerHTML != new_str)
+				el.innerHTML = new_str;
+
+
+
+
+			// hide all buttons for touch mode (can pause with menu buttons)
+			
+			var is_visible = p8_is_running;
+
+			if ((!p8_touch_detected || !p8_allow_mobile_menu) && el.parentElement.id == "p8_menu_buttons_touch")
+				is_visible = false;
+
+			if (p8_touch_detected && el.parentElement.id == "p8_menu_buttons")
+				is_visible = false;
+
+			if (is_fullscreen) 
+				is_visible = false;
+
+			if (is_visible)
+				el.style.display="";
+			else
+				el.style.display="none";
+		}
+		requestAnimationFrame(p8_update_button_icons);
+	}
+
+
+
+	function abs(x)
+	{
+		return x < 0 ? -x : x;
+	}
+	
+	// step 0 down 1 drag 2 up (not used)
+	function pico8_buttons_event(e, step)
+	{
+		if (!p8_is_running) return;
+	
+		pico8_buttons[0] = 0;
+
+		if (step == 2 && typeof(pico8_mouse) !== 'undefined')
+		{
+			pico8_mouse[2] = 0;
+		}
+		
+		var num = 0;
+		if (e.touches) num = e.touches.length;
+
+		if (num == 0 && typeof(pico8_mouse) !== 'undefined')
+		{
+			//  no active touches: release mouse button from anywhere on page. (maybe redundant? but just in case)
+			pico8_mouse[2] = 0;
+		}
+
+		
+		for (var i = 0; i < num; i++)
+		{
+			var touch = e.touches[i];
+			var x = touch.clientX;
+			var y = touch.clientY;
+			var w = window.innerWidth;
+			var h = window.innerHeight;
+
+			var r = Math.min(w,h) / 12;
+			if (r > 40) r = 40;
+
+			// mouse (0.1.12d)
+
+			let canvas = document.getElementById("canvas");
+			if (p8_touch_detected)
+			if (typeof(pico8_mouse) !== 'undefined')
+			if (canvas)
+			{
+				var rect = canvas.getBoundingClientRect();
+				//console.log(rect.top, rect.right, rect.bottom, rect.left, x, y);
+
+				if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
+				{
+					pico8_mouse = [
+						Math.floor((x - rect.left) * 128 / (rect.right - rect.left)),
+						Math.floor((y - rect.top) * 128 / (rect.bottom - rect.top)),
+						step < 2 ? 1 : 0
+					];
+					// return; // commented -- blocks overlapping buttons
+				}else
+				{
+					pico8_mouse[2] = 0;
+				}
+			}
+
+
+			// buttons
+			
+			b = 0;
+
+			if (y < h - r*8)
+			{
+				// no controller buttons up here; includes canvas and menu buttons at top in touch mode
+			}
+			else
+			{
+				e.preventDefault();
+
+				if ((y < h - r*6) && y > (h - r*8))
+				{
+					// menu button: half as high as X O button
+					// stretch across right-hand half above X O buttons
+
+					if (x > w - r*3) b |= 0x40; // menu button
+					if (x < r*3) b |= 0x20; // casey: new x button
+					if (x > r*3 && x < w/2 - r/4) b |= 0x4; // casey: new up button
+					if (x > w/2 + r/4 && x < w/2 + r*3) b |= 0x8; // casey: new down button
+
+				}
+				else if (x < w/2 && x < r*6)
+				{
+					// stick
+
+					// mask = 0xf; // dpad
+					// var cx = 0 + r*3;
+					// var cy = h - r*3;
+
+					// deadzone = r/3;
+					// var dx = x - cx;
+					// var dy = y - cy;
+
+					// if (abs(dx) > abs(dy) * 0.6) // horizontal 
+					// {
+					// 	if (dx < -deadzone) b |= 0x1;
+					// 	if (dx > deadzone) b |= 0x2;
+					// }
+					// if (abs(dy) > abs(dx) * 0.6) // vertical
+					// {
+					// 	if (dy < -deadzone) b |= 0x4;
+					// 	if (dy > deadzone) b |= 0x8;
+					// }
+					b |= 0x1
+				}
+				else if (x > w - r*6)
+				{
+					// button; diagonal split from bottom right corner
+				
+					// mask = 0x30;
+					
+					// // one or both of [X], [O]
+					// if ( (h-y) > (w-x) * 0.8) b |= 0x10;
+					// if ( (w-x) > (h-y) * 0.8) b |= 0x20;
+					b |= 0x2
+				}
+			}
+
+			pico8_buttons[0] |= b;
+		
+		}
+	}
+
+	// p8_update_layout_hash is used to decide when to update layout (expensive especially when part of a heavy page)
+	var p8_update_layout_hash = -1;
+	var last_windowed_container_height = 512;
+	var p8_layout_frames = 0;
+
+	function p8_update_layout()
+	{
+		var canvas = document.getElementById("canvas");
+		var p8_playarea = document.getElementById("p8_playarea");
+		var p8_container = document.getElementById("p8_container");
+		var p8_frame = document.getElementById("p8_frame");
+		var csize = 512;
+		var margin_top = 0;
+		var margin_left = 0;
+
+		// page didn't load yet? first call should be after p8_frame is created so that layout doesn't jump around.
+		if (!canvas || !p8_playarea || !p8_container || !p8_frame)
+		{
+			p8_update_layout_hash = -1;
+			requestAnimationFrame(p8_update_layout);
+			return;
+		}
+
+		p8_layout_frames ++;
+
+		// assumes frame doesn't have padding
+		
+		var is_fullscreen=(document.fullscreenElement || document.mozFullScreenElement || document.webkitIsFullScreen || document.msFullscreenElement);
+		var frame_width = p8_frame.offsetWidth;
+		var frame_height = p8_frame.offsetHeight;
+
+		if (is_fullscreen)
+		{
+			// same as window
+			frame_width = window.innerWidth;
+			frame_height = window.innerHeight;
+		}
+		else{
+			// never larger than window  // (happens when address bar is down in portraight mode on phone)
+			frame_width  = Math.min(frame_width, window.innerWidth);
+			frame_height = Math.min(frame_height, window.innerHeight);
+		}
+
+		// as big as will fit in a frame..
+		csize =  Math.min(frame_width,frame_height);
+
+		// .. but never more than 2/3 of longest side for touch (e.g. leave space for controls on iPad)
+		if (p8_touch_detected && p8_is_running)
+		{
+			var longest_side = Math.max(window.innerWidth,window.innerHeight);
+			csize = Math.min(csize, longest_side * 2/3);
+		}
+
+		// pixel perfect: quantize to closest multiple of 128
+		// only when large display (desktop)
+		if (frame_width >= 512 && frame_height >= 512)
+		{
+			csize = (csize+1) & ~0x7f;
+		}
+
+		// csize should never be higher than parent frame
+		// (otherwise stretched large when fullscreen and then return)
+		if (!is_fullscreen && p8_frame) 
+			csize = Math.min(csize, last_windowed_container_height); // p8_frame_0 parent
+		
+
+		if (is_fullscreen)
+		{
+			// always center horizontally
+			margin_left = (frame_width - csize)/2;
+
+			if (p8_touch_detected)
+			{
+				if (window.innerWidth < window.innerHeight)
+				{
+					// portrait: keep at y=40 (avoid rounded top corners / camera nub thing etc.)
+					margin_top = Math.min(40, frame_height - csize);
+				}
+				else
+				{
+					// landscape: put a little above vertical center
+					margin_top = (frame_height - csize)/4;
+				}
+			}
+			else{
+				// non-touch: center vertically
+				margin_top = (frame_height - csize)/2;
+			}
+		}
+
+		// skip if relevant state has not changed
+
+		var update_hash = csize + margin_top * 1000.3 + margin_left * 0.001 + frame_width * 333.33 + frame_height * 772.15134;
+		if (is_fullscreen) update_hash += 0.1237;
+
+		// unexpected things can happen in the first few seconds, so just keep re-calculating layout. wasm version breaks layout otherwise.
+		// also: bonus refresh at 5, 8 seconds just in case ._.
+		if (p8_layout_frames < 180 || p8_layout_frames == 60*5 || p8_layout_frames == 60*8 )
+			update_hash = p8_layout_frames;
+
+		if (!is_fullscreen) // fullscreen: update every frame for safety. should be cheap!
+		if (!p8_touch_detected) // mobile: update every frame because nothing can be trusted
+		if (p8_update_layout_hash == update_hash)
+		{
+			//console.log("p8_update_layout(): skipping");
+			requestAnimationFrame(p8_update_layout);
+			return;
+		}
+		p8_update_layout_hash = update_hash;
+
+		// record this for returning to original size after fullscreen pushes out container height (argh)
+		if (!is_fullscreen && p8_frame)
+			last_windowed_container_height = p8_frame.parentNode.parentNode.offsetHeight;
+		
+
+		// mobile in portrait mode: put screen at top (w / a little extra space for fullscreen button if needed)
+		// (don't cart too about buttons overlapping screen)
+		if (p8_touch_detected && p8_is_running && document.body.clientWidth < document.body.clientHeight)
+			p8_playarea.style.marginTop = p8_allow_mobile_menu ? 32 : 8;
+		else if (p8_touch_detected && p8_is_running) // landscape: slightly above vertical center (only relevant for iPad / highres devices)
+			p8_playarea.style.marginTop = (document.body.clientHeight - csize) / 4;
+		else
+			p8_playarea.style.marginTop = "";
+
+		canvas.style.width = csize;
+		canvas.style.height = csize;
+
+		// to do: this should just happen from css layout
+		canvas.style.marginLeft = margin_left;
+		canvas.style.marginTop = margin_top;
+
+		p8_container.style.width = csize;
+		p8_container.style.height = csize;
+
+		// set menu buttons position to bottom right
+		el = document.getElementById("p8_menu_buttons");
+		el.style.marginTop = csize - el.offsetHeight;
+
+		if (p8_touch_detected && p8_is_running)
+		{
+			// turn off pointer events to prevent double-tap zoom etc (works on Android)
+			// don't want this for desktop because breaks mouse input & click-to-focus when using codo_textarea
+			canvas.style.pointerEvents = "none";
+
+			p8_container.style.marginTop = "0px";
+
+			// buttons
+			
+			// same as touch event handling
+			var w = window.innerWidth;
+			var h = window.innerHeight;
+			var r = Math.min(w,h) / 12;
+
+			if (r > 40) r = 40;
+
+			el = document.getElementById("controls_right_panel");
+			el.style.left = w-r*6;
+			el.style.top = h-r*7;
+			el.style.width = r*6;
+			el.style.height = r*7;
+			if (el.getAttribute("src") != p8_gfx_dat["controls_right_panel"]) // optimisation: avoid reload? (browser should handle though)
+				el.setAttribute("src", p8_gfx_dat["controls_right_panel"]);
+
+			el = document.getElementById("controls_left_panel");
+			el.style.left = 0;
+			el.style.top = h-r*7;
+			el.style.width = r*6;
+			// el.style.height = r*6;
+			el.style.height = r*7;
+			if (el.getAttribute("src") != p8_gfx_dat["controls_left_panel"]) // optimisation: avoid reload? (browser should handle though)
+				el.setAttribute("src", p8_gfx_dat["controls_left_panel"]);
+			
+			// scroll to cart (commented; was a failed attempt to prevent scroll-on-drag on some browsers)
+			// p8_frame.scrollIntoView(true);
+
+			document.getElementById("touch_controls_gfx").style.display="table";
+			document.getElementById("touch_controls_background").style.display="table";
+
+		}
+		else{
+			document.getElementById("touch_controls_gfx").style.display="none";
+			document.getElementById("touch_controls_background").style.display="none";
+		}
+
+		if (!p8_is_running)
+		{
+			p8_playarea.style.display="none";
+			p8_container.style.display="flex";
+			p8_container.style.marginTop="auto";
+
+			el = document.getElementById("p8_start_button");
+			if (el) el.style.display="flex";
+		}
+		requestAnimationFrame(p8_update_layout);
+	}
+
+
+	var p8_touch_detected = false;
+	addEventListener("touchstart", function(event)
+	{
+		p8_touch_detected = true;
+
+		// hide codo_textarea -- clipboard support on mobile is not feasible
+		el = document.getElementById("codo_textarea");
+		if (el && el.style.display != "none"){
+			el.style.display="none";
+		}
+
+	},  {passive: true});
+
+	function p8_create_audio_context()
+	{
+		if (pico8_audio_context) 
+		{
+			try {
+				pico8_audio_context.resume();
+			}
+			catch(err) {
+				console.log("** pico8_audio_context.resume() failed");
+			}	
+			return;
+		}
+
+		var webAudioAPI = window.AudioContext || window.webkitAudioContext || window.mozAudioContext || window.oAudioContext || window.msAudioContext;			
+		if (webAudioAPI)
+		{
+			pico8_audio_context = new webAudioAPI;
+
+			// wake up iOS
+			if (pico8_audio_context)
+			{
+				try {
+					var dummy_source_sfx = pico8_audio_context.createBufferSource();
+					dummy_source_sfx.buffer = pico8_audio_context.createBuffer(1, 1, 22050); // dummy
+					dummy_source_sfx.connect(pico8_audio_context.destination);
+					dummy_source_sfx.start(1, 0.25); // gives InvalidStateError -- why? hasn't been played before 
+					//dummy_source_sfx.noteOn(0); // deleteme
+				}
+				catch(err) {
+					console.log("** dummy_source_sfx.start(1, 0.25) failed");
+				}
+			}
+		}
+	}
+
+	function p8_close_cart()
+	{
+		// just reload page! used for touch buttons -- hard to roll back state 
+		window.location.hash = ""; // triggers reload
+	}
+
+	var p8_is_running = false;
+	var p8_script = null;
+	var Module = null;
+	function p8_run_cart()
+	{
+		if (p8_is_running) return;
+		p8_is_running = true;
+
+		// touch: hide everything except p8_frame_0
+		if (p8_touch_detected)
+		{
+			el = document.getElementById("body_0");
+			el2 = document.getElementById("p8_frame_0");
+			if (el && el2)
+			{
+				el.style.display="none";
+				el.parentNode.appendChild(el2);
+			}
+		}
+
+		// create audio context and wake it up (for iOS -- needs happen inside touch event)		
+		p8_create_audio_context();
+
+		// show touch elements
+		els = document.getElementsByClassName('p8_controller_area');
+		for (i = 0; i < els.length; i++)
+			els[i].style.display="";
+
+
+		// install touch events. These also serve to block scrolling / pinching / zooming on phones when p8_is_running
+			// moved event.preventDefault(); calls into pico8_buttons_event() (want to let top buttons pass through)
+		addEventListener("touchstart", function(event){ pico8_buttons_event(event, 0); }, {passive: false});
+		addEventListener("touchmove",  function(event){ pico8_buttons_event(event, 1); }, {passive: false});
+		addEventListener("touchend",   function(event){ pico8_buttons_event(event, 2); }, {passive: false});
+
+
+		// load and run script
+		e = document.createElement("script");
+		p8_script = e;
+		e.onload = function(){
+			
+			// show canvas / menu buttons only after loading
+			el = document.getElementById("p8_playarea");
+			if (el) el.style.display="table";
+
+			if (typeof(p8_update_layout_hash) !== 'undefined')
+				p8_update_layout_hash = -77;
+			if (typeof(p8_buttons_hash) !== 'undefined')
+				p8_buttons_hash = -33;
+
+
+		}
+		e.type = "application/javascript";
+		// e.src = "test.js";
+		e.src = "see.js";
+		e.id = "e_script";
+		
+		document.body.appendChild(e); // load and run
+
+		// hide start button and show canvas / menu buttons. hide start button
+		el = document.getElementById("p8_start_button");
+		if (el) el.style.display="none";
+
+		// add #playing for touchscreen devices (allows back button to close)
+		// X button can also be used to trigger this 
+		if (p8_touch_detected)
+		{
+			window.location.hash = "#playing";
+			window.onhashchange = function()
+			{
+				if (window.location.hash.search("playing") < 0)
+					window.location.reload();
+			}
+		}
+
+		// install drag&drop listeners
+		{
+			let canvas = document.getElementById("canvas");
+			if (canvas)
+			{
+				canvas.addEventListener('dragenter', dragover, false);
+				canvas.addEventListener('dragover', dragover, false);
+				canvas.addEventListener('dragleave', dragstop, false);
+				canvas.addEventListener('drop', nop, false);
+				canvas.addEventListener('drop', p8_drop_file, false);
+			}
+		}
+	}
+
+	
+		// Gamepad code
+	
+	var P8_BUTTON_O = {action:'button', code: 0x10};
+	var P8_BUTTON_X = {action:'button', code: 0x20};
+	var P8_DPAD_LEFT = {action:'button', code: 0x1};
+	var P8_DPAD_RIGHT = {action:'button', code: 0x2};
+	var P8_DPAD_UP = {action:'button', code: 0x4};
+	var P8_DPAD_DOWN = {action:'button', code: 0x8};
+	var P8_MENU = {action:'menu'};
+	var P8_NO_ACTION = {action:'none'};
+
+	var P8_BUTTON_MAPPING = [
+		// ref: https://w3c.github.io/gamepad/#remapping
+		P8_BUTTON_O,          // Bottom face button
+		P8_BUTTON_X,          // Right face button
+		P8_BUTTON_X,          // Left face button
+		P8_BUTTON_O,          // Top face button
+		P8_NO_ACTION,         // Near left shoulder button (L1)
+		P8_NO_ACTION,         // Near right shoulder button (R1)
+		P8_NO_ACTION,         // Far left shoulder button (L2)
+		P8_NO_ACTION,         // Far right shoulder button (R2)
+		P8_MENU,              // Left auxiliary button (select)
+		P8_MENU,              // Right auxiliary button (start)
+		P8_NO_ACTION,         // Left stick button
+		P8_NO_ACTION,         // Right stick button
+		P8_DPAD_UP,           // Dpad up
+		P8_DPAD_DOWN,         // Dpad down
+		P8_DPAD_LEFT,         // Dpad left
+		P8_DPAD_RIGHT,        // Dpad right
+	];
+
+	// Track which player is controller by each gamepad. Gamepad index i controls the
+	// player with index pico8_gamepads_mapping[i]. Gamepads with null player are
+	// currently unassigned - they get assigned to a player when a button is pressed.
+	var pico8_gamepads_mapping = [];
+
+	function p8_unassign_gamepad(gamepad_index) {
+		if (pico8_gamepads_mapping[gamepad_index] == null) {
+			return;
+		}
+		pico8_buttons[pico8_gamepads_mapping[gamepad_index]] = 0;
+		pico8_gamepads_mapping[gamepad_index] = null;
+	}
+
+
+	function p8_first_player_without_gamepad(max_players) {
+		var allocated_players = pico8_gamepads_mapping.filter(function(x) { return x != null; });
+		var sorted_players = Array.from(allocated_players).sort();
+		for (var desired = 0; desired < sorted_players.length && desired < max_players; ++desired) {
+			if (desired != sorted_players[desired]) {
+				return desired;
+			}
+		}
+		if (sorted_players.length < max_players) {
+			return sorted_players.length;
+		}
+		return null;
+	}
+
+	function p8_assign_gamepad_to_player(gamepad_index, player_index) {
+		p8_unassign_gamepad(gamepad_index);
+		pico8_gamepads_mapping[gamepad_index] = player_index;
+	}
+
+
+
+	function p8_convert_standard_gamepad_to_button_state(gamepad, axis_threshold, button_threshold) {
+		// Given a gamepad object, return:
+		// {
+		//     button_state: the binary encoded Pico 8 button state
+		//     menu_button: true if any menu-mapped button was pressed
+		//     any_button: true if any button was pressed, including d-pad
+		//         buttons and unmapped buttons
+		// }
+		if (!gamepad || !gamepad.axes || !gamepad.buttons) {
+			return {
+				button_state: 0,
+				menu_button: false,
+				any_button: false
+			};
+		}
+		function button_state_from_axis(axis, low_state, high_state, default_state) {
+			if (axis && axis < -axis_threshold) return low_state;
+			if (axis && axis > axis_threshold) return high_state;
+			return default_state;
+		}
+		var axes_actions = [
+			button_state_from_axis(gamepad.axes[0], P8_DPAD_LEFT, P8_DPAD_RIGHT, P8_NO_ACTION),
+			button_state_from_axis(gamepad.axes[1], P8_DPAD_UP, P8_DPAD_DOWN, P8_NO_ACTION),
+		];
+
+		var button_actions = gamepad.buttons.map(function (button, index) {
+			var pressed = button.value > button_threshold || button.pressed;
+			if (!pressed) return P8_NO_ACTION;
+			return P8_BUTTON_MAPPING[index] || P8_NO_ACTION;
+		});
+
+		var all_actions = axes_actions.concat(button_actions);
+		
+		var menu_button = button_actions.some(function (action) { return action.action == 'menu'; });
+		var button_state = (all_actions
+			.filter(function (a) { return a.action == 'button'; })
+			.map(function (a) { return a.code; })
+			.reduce(function (result, code) { return result | code; }, 0)
+		);
+		var any_button = gamepad.buttons.some(function (button) {
+			return button.value > button_threshold || button.pressed;
+		});
+
+		any_button |= button_state; //jww: include axes 0,1 as might be first intended action
+
+		return {
+			button_state,
+			menu_button,
+			any_button
+		};
+	}
+
+	// jww: pico-8 0.2.1 version for unmapped gamepads, following p8_convert_standard_gamepad_to_button_state
+	// axes 0,1 & buttons 0,1,2,3 are reasonably safe. don't try to read dpad.
+	// menu buttons are unpredictable, but use 6..8 anyway (better to have a weird menu button than none)
+
+	function p8_convert_unmapped_gamepad_to_button_state(gamepad, axis_threshold, button_threshold) {
+
+		if (!gamepad || !gamepad.axes || !gamepad.buttons) {
+			return {
+				button_state: 0,
+				menu_button: false,
+				any_button: false
+			};
+		}
+
+		var button_state = 0;
+
+		if (gamepad.axes[0] && gamepad.axes[0] < -axis_threshold) button_state |= 0x1;
+		if (gamepad.axes[0] && gamepad.axes[0] > axis_threshold)  button_state |= 0x2;
+		if (gamepad.axes[1] && gamepad.axes[1] < -axis_threshold) button_state |= 0x4;
+		if (gamepad.axes[1] && gamepad.axes[1] > axis_threshold)  button_state |= 0x8;
+
+		// buttons: first 4 taken to be O/X, 6..8 taken to be menu button
+
+		for (j = 0; j < gamepad.buttons.length; j++)
+		if (gamepad.buttons[j].value > 0 || gamepad.buttons[j].pressed)
+		{
+			if (j < 4)
+				button_state |= (0x10 << (((j+1)/2)&1)); // 0 1 1 0 -- A,X -> O,X on xbox360
+			else if (j >= 6 && j <= 8)
+				button_state |= 0x40;
+		}
+
+		var menu_button = button_state & 0x40;
+
+		var any_button = gamepad.buttons.some(function (button) {
+			return button.value > button_threshold || button.pressed;
+		});
+
+		any_button |= button_state; //jww: include axes 0,1 as might be first intended action
+		
+		return {
+			button_state,
+			menu_button,
+			any_button
+		};
+	}
+
+	
+	// gamepad  https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API
+	// (sets bits in pico8_buttons[])
+	function p8_update_gamepads() {
+		var axis_threshold = 0.3;
+		var button_threshold = 0.5; // Should be unnecessary, we should be able to trust .pressed
+		var max_players = 8;
+		var gps = navigator.getGamepads() || navigator.webkitGetGamepads();
+
+		if (!gps) return;
+
+		// In Chrome, gps is iterable but it's not an array.
+		gps = Array.from(gps);
+
+		pico8_gamepads.count = gps.length;
+		while (gps.length > pico8_gamepads_mapping.length) {
+		    pico8_gamepads_mapping.push(null);
+		}
+
+		var menu_button = false;
+		var gamepad_states = gps.map(function (gp) {
+			return (gp && gp.mapping == "standard") ?
+				p8_convert_standard_gamepad_to_button_state(gp, axis_threshold, button_threshold) :
+				p8_convert_unmapped_gamepad_to_button_state(gp, axis_threshold, button_threshold);
+		});
+
+		// Unassign disconnected gamepads.
+		// gps.forEach(function (gp, i) { if (gp && !gp.connected) { p8_unassign_gamepad(i); }});
+		gps.forEach(function (gp, i) { if (!gp || !gp.connected) { p8_unassign_gamepad(i); }}); // https://www.lexaloffle.com/bbs/?pid=87132#p
+
+
+		// Assign unassigned gamepads when any button is pressed.
+		gamepad_states.forEach(function (state, i) {
+			if (state.any_button && pico8_gamepads_mapping[i] == null) {
+				var first_free_player = p8_first_player_without_gamepad(max_players);
+				p8_assign_gamepad_to_player(i, first_free_player);
+			}
+		});
+
+		// Update pico8_buttons array.
+		gamepad_states.forEach(function (gamepad_state, i) {
+			if (pico8_gamepads_mapping[i] != null) {
+				pico8_buttons[pico8_gamepads_mapping[i]] = gamepad_state.button_state;
+			}
+		});
+
+		// Update menu button.
+		// Pico 8 only recognises the menu button on the first player, so we
+		// press it when any gamepad has pressed a button mapped to menu.
+		if (gamepad_states.some(function (state) { return state.menu_button; })) {
+			pico8_buttons[0] |= 0x40;
+		}
+
+		requestAnimationFrame(p8_update_gamepads);
+	}
+	requestAnimationFrame(p8_update_gamepads);
+
+	// End of gamepad code
+
+
+	// key blocker. prevent browser operations while playing cart so that PICO-8 can use those keys e.g. cursors to scroll, ctrl-r to reload
+	document.addEventListener('keydown',
+	function (event) {
+		event = event || window.event;
+		if (!p8_is_running) return;
+
+		if (pico8_state.has_focus == 1)
+			if ([32, 37, 38, 39, 40, 77, 82, 80, 9].indexOf(event.keyCode) > -1)       // block only cursors, M R P, tab
+				if (event.preventDefault) event.preventDefault();
+
+	},{passive: false});
+
+	// when using codo_textarea to determine focus, need to explicitly hand focus back when clicking a p8_menu_button
+	function p8_give_focus()
+	{
+		el = (typeof codo_textarea === 'undefined') ? document.getElementById("codo_textarea") : codo_textarea;
+		if (el)
+		{
+			el.focus();
+			el.select();
+		}
+	}
+
+	function p8_request_fullscreen() {
+
+		var is_fullscreen=(document.fullscreenElement || document.mozFullScreenElement || document.webkitIsFullScreen || document.msFullscreenElement);
+
+		if (is_fullscreen)
+		{
+			 if (document.exitFullscreen) {
+		        document.exitFullscreen();
+		    } else if (document.webkitExitFullscreen) {
+		        document.webkitExitFullscreen();
+		    } else if (document.mozCancelFullScreen) {
+		        document.mozCancelFullScreen();
+		    } else if (document.msExitFullscreen) {
+		        document.msExitFullscreen();
+		    }
+			return;
+		}
+		
+		var el = document.getElementById("p8_playarea");
+
+		if ( el.requestFullscreen ) {
+			el.requestFullscreen();
+		} else if ( el.mozRequestFullScreen ) {
+			el.mozRequestFullScreen();
+		} else if ( el.webkitRequestFullScreen ) {
+			el.webkitRequestFullScreen( Element.ALLOW_KEYBOARD_INPUT );
+		}
+	}
+
+</script>
+
+<STYLE TYPE="text/css">
+<!--
+.p8_menu_button{
+	opacity:0.3;
+	padding:4px;
+	display:table;
+	width:24px;
+	height:24px;
+	float:right;
+}
+
+@media screen and (min-width:512px) {
+	.p8_menu_button{
+		width:24px; margin-left:12px; margin-bottom:8px;
+	}
+}
+.p8_menu_button:hover{
+	opacity:1.0;
+	cursor:pointer;
+}
+
+canvas{
+    image-rendering: optimizeSpeed;
+    image-rendering: -moz-crisp-edges;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: optimize-contrast;
+    image-rendering: pixelated;
+    -ms-interpolation-mode: nearest-neighbor;
+	border: 0px;
+	cursor: none;
+}
+
+
+.p8_start_button{
+	cursor:pointer;
+	background:url("data:image/png;base64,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");
+	-repeat center;
+	-webkit-background-size:cover; -moz-background-size:cover; -o-background-size:cover; background-size:cover;
+}
+
+.button_gfx{
+	stroke-width:2;
+	stroke: #ffffff;
+	stroke-opacity:0.4;
+	fill-opacity:0.2;
+	fill:black;
+}
+
+.button_gfx_icon{
+	stroke-width:3;
+	stroke: #909090;
+	stroke-opacity:0.7;
+	fill:none;
+}
+
+-->
+</STYLE>
+
+</head>
+
+<body style="padding:0px; margin:0px; background-color:#222; color:#ccc">
+<div id="body_0"> <!-- hide this when playing in mobile (p8_touch_detected) so that elements don't affect layout -->
+
+
+<!-- Add any content above the cart here -->
+
+
+<div id="p8_frame_0" style="max-width:800px; max-height:800px; margin:auto;"> <!-- double function: limit size, and display only this div for touch devices -->
+<div id="p8_frame" style="display:flex; width:100%; max-width:95vw; height:100vw; max-height:95vh; margin:auto;">
+
+	<div id="p8_menu_buttons_touch" style="position:absolute; width:100%; z-index:10; left:0px;">
+		<div class="p8_menu_button" id="p8b_full"  style="float:left;margin-left:10px" onClick="p8_give_focus(); p8_request_fullscreen();"></div>
+		<div class="p8_menu_button" id="p8b_sound" style="float:left;margin-left:10px" onClick="p8_give_focus(); p8_create_audio_context(); Module.pico8ToggleSound();"></div>
+		<div class="p8_menu_button" id="p8b_close" style="float:right; margin-right:10px" onClick="p8_close_cart();"></div>
+	</div>
+
+	<div id="p8_container"
+		style="margin:auto; display:table;"
+		onclick="p8_create_audio_context(); p8_run_cart();">
+
+		<div id="p8_start_button" class="p8_start_button" style="width:100%; height:100%; display:flex;">
+			<img width=80 height=80 style="margin:auto;"
+		src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAYAAACOEfKtAAABpklEQVR42u3au23DQBCEYUXOXIGKcujQXUgFuA0XIKgW90Q9oEAg+Ljd27vd2RsCf058gEDqhofPj+OB6SMCAQlIQAIyAhKQgARkBAQDnM6XSRsB7/2e/tSA0//12fCAKsQX3ntDA4oRFwBRIc0AixE38BAhTQGLEAsBUSDNAXcRhYDRIZsAPlp99VECRoXsDpgN0g0wC6Q7IDpkGEBUyG6A0+vKBtkdMBukG2AWSHdAdMgwgKiQ4QDRIMMCokCGB4wOCQPYFVKw2cABNocUjl6wgE0gFashPKAZpHJ2TQNYBVmxW6cDFENWDv9pAUshCVgJScBKSAISkD9hPkT4GkNAMdzepyj8Kye852EBLe51CZHHWQK4JcThD1SlcHPEYY/0a+A0n6SkGZV6w6WZNb3g4Id1b7hwgGhwYQBR4dwB0eHcALPAdQfMBhcOEA0uDCAqnDsgOpwbYBa4poA/31+rZYFrBriFpwGMCtcEcA9PAhgdzhywBK8EEQXOFFCCtwaIBmcGKMWbI6LCmQBq8R6hw5kAMgISkIAEJCAjIAEJSEBGQI9ukV7lRn9nD+gAAAAASUVORK5CYII="/>
+		</div>
+
+		<div id="p8_playarea" style="display:none; margin:auto;
+				-webkit-user-select:none; -moz-user-select: none; user-select: none; -webkit-touch-callout:none;
+		">
+
+			<div  id="touch_controls_background"
+				  style=" pointer-events:none; display:none; background-color:#000;
+						 position:fixed; top:0px; left:0px; border:0; width:100vw; height:100vh">
+				&nbsp
+			</div>
+
+			<div style="display:flex; position:relative">
+				<!-- pointer-events turned off for mobile in p8_update_layout because need for desktop mouse -->
+				<canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault();" >
+				</canvas>
+				<div class=p8_menu_buttons id="p8_menu_buttons" style="margin-left:10px;">
+					<div class="p8_menu_button" style="position:absolute; bottom:125px" id="p8b_controls" onClick="p8_give_focus(); Module.pico8ToggleControlMenu();"></div>					
+					<div class="p8_menu_button" style="position:absolute; bottom:90px" id="p8b_pause" onClick="p8_give_focus(); Module.pico8TogglePaused(); p8_update_layout_hash = -22;"></div>
+					<div class="p8_menu_button" style="position:absolute; bottom:55px" id="p8b_sound" onClick="p8_give_focus(); p8_create_audio_context(); Module.pico8ToggleSound();"></div>
+					<div class="p8_menu_button" style="position:absolute; bottom:20px" id="p8b_full" onClick="p8_give_focus(); p8_request_fullscreen();"></div>
+				</div>
+			</div>
+
+
+			<!-- display after first layout update -->
+			<div  id="touch_controls_gfx"
+				  style=" pointer-events:none; display:table; 
+						 position:fixed; top:0px; left:0px; border:0; width:100vw; height:100vh">
+
+					<img src="" id="controls_right_panel" style="position:absolute; opacity:0.5;">
+					<img src="" id="controls_left_panel" style="position:absolute;  opacity:0.5;">
+						
+			
+			</div> <!-- touch_controls_gfx -->
+
+			<!-- used for clipboard access & keyboard input; displayed and used by PICO-8 only once needed. can be safely removed if clipboard / key presses not needed. -->
+			<!-- (needs to be inside p8_playarea so that it still works under Chrome when fullscreened) -->
+			<!-- 0.2.5: added "display:none"; pico8.js shows on demand to avoid mac osx accent character selector // https://www.lexaloffle.com/bbs/?tid=47743 -->
+
+			<textarea id="codo_textarea" class="emscripten" style="display:none; position:absolute; left:-9999px; height:0px; overflow:hidden"></textarea>
+
+		</div> <!--p8_playarea -->
+
+	</div> <!-- p8_container -->
+
+</div> <!-- p8_frame -->
+</div> <!-- p8_frame_0 size limit -->
+
+<script type="text/javascript">
+
+	p8_update_layout();
+	p8_update_button_icons();
+
+	var canvas = document.getElementById("canvas");
+	Module = {};
+	Module.canvas = canvas;
+
+	// from @ultrabrite's shell: test if an AudioContext can be created outside of an event callback.
+	// If it can't be created, then require pressing the start button to run the cartridge
+
+	if (p8_autoplay)
+	{
+		var temp_context = new AudioContext();
+		temp_context.onstatechange = function ()
+		{
+			if (temp_context.state=='running')
+			{
+				p8_run_cart();
+				temp_context.close();
+			}
+		};
+	}
+
+	// pointer lock request needs to be inside a canvas interaction event
+	// pico8_state.request_pointer_lock is true when 0x5f2d bit 0 and bit 2 are set -- poke(0x5f2d,0x5) 
+	// note on mouse acceleration for future: // https://github.com/w3c/pointerlock/pull/49
+	canvas.addEventListener("click", function()
+	{
+		if (!p8_touch_detected)
+			if (pico8_state.request_pointer_lock)
+				canvas.requestPointerLock();
+	});
+	
+</script>
+
+
+
+<!-- Add content below the cart here -->
+
+
+
+
+</div> <!-- body_0 -->
+</body></html>
+
